@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>買う物リスト</title>
+<script>
+// ===== build_pages.py が自動で挿入：google.script.* の代わりに fetch でGASへ送る =====
+(() => {
+  const API_URL = "https://script.google.com/macros/s/AKfycbxCnKcK2nv5XrTzCdMi_iDkc3MmsMOcFVEKGd8rLQYehE6NOz1sgY4F-tcvgyQxyiCo/exec";
+  const ACTIONS = {
+    apiList: (k) => ({ action: 'list', k }),
+    apiAdd: (k, item) => ({ action: 'add', k, item }),
+    apiRemove: (k, id) => ({ action: 'remove', k, id }),
+    apiSaveOrder: (k, order) => ({ action: 'order', k, order }),
+  };
+  async function post(body) {
+    let lastErr;
+    for (let n = 1; n <= 4; n++) {
+      try {
+        // Content-Type を付けない（既定の text/plain）ことで CORS の事前確認を避ける
+        const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(body), redirect: 'follow', credentials: 'omit' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json(); // ok:false はそのまま返す（リトライしない）
+      } catch (e) {
+        lastErr = e; // GASの一時的な404やエラー画面・通信失敗のときだけ待ってやり直す
+        if (n < 4) await new Promise(r => setTimeout(r, 800 * n));
+      }
+    }
+    throw lastErr;
+  }
+  function runner(ok, ng) {
+    return new Proxy({}, {
+      get(_, name) {
+        if (name === 'withSuccessHandler') return fn => runner(fn, ng);
+        if (name === 'withFailureHandler') return fn => runner(ok, fn);
+        return (...args) => {
+          const make = ACTIONS[name];
+          if (!make) { if (ng) ng(new Error('unknown: ' + String(name))); return; }
+          post(make(...args)).then(r => ok && ok(r), e => ng && ng(e));
+        };
+      },
+    });
+  }
+  window.google = { script: {
+    run: runner(null, null),
+    url: { getLocation(cb) { cb({ hash: location.hash.replace(/^#/, ''), parameter: {} }); } },
+    history: { replace() { history.replaceState(null, '', location.pathname + location.search); } },
+  } };
+})();
+</script>
+
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<base target="_blank">
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui,-apple-system,"Hiragino Sans",sans-serif;margin:0 auto;padding:12px 14px 40px;max-width:560px;background:#f3f5f8;color:#192330}
+header{display:flex;align-items:center;gap:10px}
+h1{font-size:22px;margin:6px 0;flex:1}
+#refresh{width:auto;margin:0;padding:8px 14px;color:#075dcc;border-color:#9ab9e6}
+.notice{background:#fff1c7;padding:10px 12px;border-radius:10px;font-size:14px;margin:8px 0}
+#status{min-height:20px;font-size:13px;color:#5b6675;margin:4px 0}
+#status.err{color:#b3261e;font-weight:600}
+nav{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;-webkit-overflow-scrolling:touch}
+nav button{flex:none;width:auto;margin:0;padding:7px 12px;border-radius:999px;border:1px solid #c5cdd8;background:#fff;color:#192330;font-size:14px}
+nav button.on{background:#192330;color:#fff;border-color:#192330}
+nav .badge{display:inline-block;min-width:20px;margin-left:5px;padding:0 6px;border-radius:999px;background:#e3e8ef;color:#192330;font-size:12px}
+nav button.on .badge{background:#fff}
+article{background:#fff;padding:14px;margin:10px 0;border:1px solid #dce2e9;border-radius:14px}
+article.done{opacity:.55}
+article.done h2{text-decoration:line-through}
+h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}
+.meta{margin:0;font-size:15px}
+.meta .price{font-weight:700;margin-right:6px}
+.sub{margin:2px 0 0;font-size:12px;color:#5b6675;overflow-wrap:anywhere}
+.site{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:#e8eef7;color:#2b4a75;margin-right:6px}
+a.btn,button{display:block;width:100%;padding:13px;margin:8px 0 0;border-radius:10px;text-align:center;font:inherit;text-decoration:none;cursor:pointer}
+a.primary{background:#075dcc;color:#fff;border:1px solid #075dcc}
+a.via{background:#e8710a;color:#fff;border:1px solid #e8710a}
+a.quiet{background:#fff;color:#075dcc;border:1px solid #9ab9e6}
+a.done-via{background:#fff;color:#8a5a00;border:1px solid #e0c48a}
+.hint{font-size:13px;margin:6px 0 0;color:#5b6675}
+.hint.go{color:#075dcc;font-weight:600}
+label.check{display:block;padding:10px 0 0;font-size:15px}
+label.check input{width:22px;height:22px;vertical-align:middle;margin:0 6px 0 0}
+button.remove{border:1px solid #c9b3b3;background:#fff;color:#9b2525;padding:10px;font-size:14px}
+button:disabled{opacity:.5}
+article.auto{background:#fffbe6;border-color:#f0dc8c}
+.alert{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:#ffe58a;color:#6b4e00;margin:0 0 4px}
+.autonote{font-size:12px;color:#7a6200;margin:4px 0 0}
+.top{display:flex;gap:8px;align-items:flex-start}
+.top .body{flex:1;min-width:0}
+.handle{flex:none;width:34px;height:34px;line-height:32px;text-align:center;font-size:20px;color:#8a95a5;border:1px solid #dce2e9;border-radius:8px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.ghost{opacity:.35}
+nav button.fixed{cursor:default}
+.empty{padding:30px 10px;text-align:center;color:#5b6675}
+details{background:#fff;border:1px solid #dce2e9;border-radius:14px;padding:10px 14px;margin:16px 0}
+summary{cursor:pointer;font-weight:600;color:#075dcc}
+input[type=text],input[type=url],input[type=password],input[type=number]{display:block;width:100%;padding:11px;margin:8px 0 0;border:1px solid #c5cdd8;border-radius:8px;font:inherit}
+.formbtn{background:#075dcc;color:#fff;border:0}
+#login{background:#fff;border:2px solid #e8710a;border-radius:14px;padding:14px;margin:10px 0}
+footer{margin-top:24px;text-align:center}
+footer button{width:auto;display:inline-block;padding:6px 12px;font-size:12px;color:#5b6675;background:none;border:1px solid #d0d6de}
+</style>
+</head>
+<body>
+<header><h1>🛒 買う物リスト</h1><button id="refresh" type="button">更新</button></header>
+<p class="notice">ポイント経由のある商品は <b>① → ②</b> の順に、同じブラウザで開いて買う。注文ごとに①からやり直す。</p>
+
+<section id="login" hidden>
+  <b>合言葉を入力してください</b>
+  <p class="sub">一度入れるとこの端末に保存されます。</p>
+  <input id="keyInput" type="password" autocomplete="off" placeholder="合言葉">
+  <button id="keySave" type="button" class="formbtn">保存して開く</button>
+</section>
+
+<nav id="tabs"></nav>
+<div id="status" role="status"></div>
+<main id="items"></main>
+
+<details id="addBox">
+  <summary>＋ URLを貼って追加</summary>
+  <input id="addUrl" type="url" placeholder="商品ページのURL（https://…）">
+  <input id="addName" type="text" placeholder="商品名（任意）" maxlength="300">
+  <input id="addPrice" type="number" inputmode="numeric" placeholder="価格（任意・数字のみ）" min="1">
+  <input id="addStore" type="text" placeholder="店名（任意）" maxlength="100">
+  <button id="addBtn" type="button" class="formbtn">リストに追加</button>
+  <p class="sub">対応：ヤフショ・楽天（楽天ブックス含む）・エディオン・ヤマダ・dショッピング</p>
+</details>
+
+<footer><button id="logout" type="button">この端末の合言葉を消す</button></footer>
+
+<script>
+(() => {
+  const KEY_LS = 'nucart:key', CACHE_LS = 'nucart:cache', TAB_LS = 'nucart:tab', VIA_LS = 'nucart:via:', BOUGHT_LS = 'shopping-purchased:';
+  const VIA_MS = 24 * 60 * 60 * 1000;
+  const LS = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  };
+  const $ = id => document.getElementById(id);
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const KEY_RE = /^[A-Za-z0-9_-]{32,200}$/;
+
+  let key = null;
+  let data = null; // { items, sites, siteOrder }
+  let tab = LS.get(TAB_LS) || 'all';
+  let loading = false;
+
+  const call = (fn, ...args) => new Promise((resolve, reject) =>
+    google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args));
+
+  function setStatus(text, isErr) { const s = $('status'); s.textContent = text || ''; s.classList.toggle('err', !!isErr); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmt(t) { const d = new Date(t); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours() + ':' + pad(d.getMinutes()); }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function link(text, url, cls) {
+    const a = el('a', 'btn ' + cls, text);
+    if (/^https:\/\/[^\s"'<>]+$/.test(url || '')) a.href = url;
+    a.rel = 'noopener noreferrer';
+    a.target = isIOS ? '_top' : '_blank'; // iPhoneは同じタブで開いて「戻る」で戻れるようにする
+    return a;
+  }
+  function hostOf(url) { try { return new URL(url).host; } catch (e) { return url || ''; } }
+
+  function render() {
+    const root = $('items'), nav = $('tabs');
+    root.replaceChildren(); nav.replaceChildren();
+    if (!data) return;
+    const items = data.items || [], sites = data.sites || {}, order = data.siteOrder || Object.keys(sites);
+    const counts = {};
+    for (const it of items) counts[it.site] = (counts[it.site] || 0) + 1;
+    if (tab !== 'all' && !counts[tab]) tab = 'all';
+
+    const tabs = [['all', '全部', items.length]].concat(order.filter(id => counts[id]).map(id => [id, (sites[id] || {}).label || id, counts[id]]));
+    for (const [id, label, n] of tabs) {
+      const b = el('button', (tab === id ? 'on' : '') + (id === 'all' ? ' fixed' : ''), label);
+      b.dataset.id = id;
+      b.type = 'button';
+      b.append(el('span', 'badge', String(n)));
+      b.onclick = () => { tab = id; LS.set(TAB_LS, id); render(); };
+      nav.append(b);
+    }
+
+    const shown = tab === 'all' ? items : items.filter(it => it.site === tab);
+    if (!shown.length) { root.append(el('p', 'empty', key ? 'まだ商品がありません。拡張機能か下の「URLを貼って追加」から入れてください。' : '')); return; }
+
+    for (const it of shown) {
+      const site = sites[it.site] || { label: it.site, via: null };
+      const card = el('article', it.auto ? 'auto' : '');
+      card.dataset.id = it.id;
+      const top = el('div', 'top'), body = el('div', 'body'), handle = el('span', 'handle', '≡');
+      handle.title = '長押しでドラッグして並べ替え';
+      top.append(body, handle); card.append(top);
+      if (it.auto) body.append(el('span', 'alert', '🔔在庫通知 ' + fmt(it.alertAt || it.createdAt)));
+      body.append(el('h2', '', it.name || hostOf(it.url)));
+      const meta = el('p', 'meta');
+      meta.append(el('span', 'site', site.label));
+      if (it.price) meta.append(el('span', 'price', '¥' + Number(it.price).toLocaleString('ja-JP')));
+      if (it.store) meta.append(document.createTextNode(it.store));
+      body.append(meta);
+      if (it.auto) {
+        const left = Date.parse(it.alertAt || it.createdAt) + (data.autoDays || 3) * 86400000 - Date.now();
+        const txt = left >= 86400000 ? Math.ceil(left / 86400000) + '日' : Math.max(1, Math.ceil(left / 3600000)) + '時間';
+        body.append(el('p', 'autonote', '買わないならそのままでOK：あと' + txt + 'で自動で消えます'));
+      }
+      body.append(el('p', 'sub', (it.jan ? 'JAN ' + it.jan + ' ／ ' : '') + '追加 ' + fmt(it.createdAt)));
+
+      if (site.via) {
+        const viaAt = Number(LS.get(VIA_LS + it.id)) || 0;
+        const fresh = viaAt && Date.now() - viaAt < VIA_MS;
+        const a1 = link('① ' + site.via.name + 'を開く', site.via.url, fresh ? 'done-via' : 'via');
+        a1.addEventListener('click', () => { LS.set(VIA_LS + it.id, String(Date.now())); setTimeout(render, 300); });
+        const hint = fresh
+          ? el('p', 'hint go', '①済み（' + fmt(viaAt) + '）→ ②で商品を開いて購入')
+          : el('p', 'hint', '先に①でポイントサイトを経由してから②へ');
+        card.append(a1, link('② 商品を開く', it.url, fresh ? 'primary' : 'quiet'), hint);
+      } else {
+        card.append(link('商品を開く', it.url, 'primary'));
+      }
+
+      const label = el('label', 'check'), check = el('input');
+      check.type = 'checkbox';
+      check.checked = LS.get(BOUGHT_LS + it.id) === '1';
+      card.classList.toggle('done', check.checked);
+      check.onchange = () => {
+        if (!LS.set(BOUGHT_LS + it.id, check.checked ? '1' : '0')) { check.checked = !check.checked; setStatus('チェックを保存できませんでした', true); return; }
+        card.classList.toggle('done', check.checked);
+      };
+      label.append(check, document.createTextNode('この端末で購入済み'));
+      card.append(label);
+
+      const rm = el('button', 'remove', 'リストから消す（全端末）');
+      rm.type = 'button';
+      rm.onclick = async () => {
+        if (!confirm('全端末のリストから「' + (it.name || hostOf(it.url)) + '」を消しますか？')) return;
+        rm.disabled = true;
+        try {
+          const r = await call('apiRemove', key, it.id);
+          if (!r || !r.ok) throw new Error(r && r.message || '削除できませんでした');
+          LS.del(VIA_LS + it.id); LS.del(BOUGHT_LS + it.id);
+          data.items = data.items.filter(x => x.id !== it.id);
+          saveCache(); render(); load();
+        } catch (e) { setStatus('削除失敗：' + e.message, true); rm.disabled = false; }
+      };
+      card.append(rm);
+      root.append(card);
+    }
+    setupSortable(shown);
+  }
+
+  // ---------- ドラッグ並べ替え（全端末で共通の並び順として保存） ----------
+  let sortables = [], dragging = false;
+  function setupSortable(shown) {
+    sortables.forEach(x => { try { x.destroy(); } catch (e) {} });
+    sortables = [];
+    if (!window.Sortable || !key) return; // 読み込めなかったときは並べ替えなしで使える
+    const common = { animation: 150, delay: 250, delayOnTouchOnly: true, ghostClass: 'ghost',
+      onStart: () => { dragging = true; }, onEnd: () => { dragging = false; } };
+    sortables.push(Sortable.create($('items'), Object.assign({}, common, {
+      handle: '.handle', draggable: 'article',
+      onEnd: () => {
+        dragging = false;
+        const visible = [...$('items').querySelectorAll('article')].map(a => a.dataset.id);
+        // 絞り込み中は、表示中の商品どうしの順番だけを全体の並びに反映する
+        const visibleSet = new Set(visible); let i = 0;
+        const ids = data.items.map(x => x.id).map(id => visibleSet.has(id) ? visible[i++] : id);
+        const byId = {}; data.items.forEach(x => { byId[x.id] = x; });
+        data.items = ids.map(id => byId[id]);
+        saveCache(); saveOrder({ items: ids });
+      },
+    })));
+    sortables.push(Sortable.create($('tabs'), Object.assign({}, common, {
+      draggable: 'button', filter: '.fixed', preventOnFilter: false,
+      onMove: e => !e.related.classList.contains('fixed'),
+      onEnd: () => {
+        dragging = false;
+        const shownTabs = [...$('tabs').querySelectorAll('button')].map(b => b.dataset.id).filter(id => id !== 'all');
+        const rest = (data.siteOrder || []).filter(id => shownTabs.indexOf(id) < 0);
+        data.siteOrder = shownTabs.concat(rest);
+        saveCache(); saveOrder({ tabs: data.siteOrder });
+      },
+    })));
+  }
+  async function saveOrder(order) {
+    try {
+      const r = await call('apiSaveOrder', key, order);
+      if (!r || !r.ok) throw new Error(r && r.message || '保存できませんでした');
+      setStatus('並び順を保存しました');
+    } catch (e) { setStatus('並び順の保存失敗：' + e.message, true); }
+  }
+
+  function saveCache() { if (data) LS.set(CACHE_LS, JSON.stringify({ items: data.items, sites: data.sites, siteOrder: data.siteOrder, autoDays: data.autoDays, at: Date.now() })); }
+
+  function showLogin(msg) {
+    $('login').hidden = false;
+    if (msg) setStatus(msg, true);
+  }
+
+  async function load() {
+    if (!key || loading) return;
+    loading = true; $('refresh').disabled = true;
+    setStatus(data ? '最新を確認中…' : '読み込み中…');
+    try {
+      const r = await call('apiList', key);
+      if (!r || !r.ok) {
+        if (r && (r.error === 'unauthorized')) { LS.del(KEY_LS); LS.del(CACHE_LS); key = null; data = null; render(); showLogin('合言葉が違います。入れ直してください'); return; }
+        throw new Error(r && r.message || '読み込めませんでした');
+      }
+      data = r; saveCache();
+      if (!dragging) render(); // ドラッグ中は画面を作り直さない
+      setStatus('最終更新 ' + fmt(Date.now()));
+    } catch (e) {
+      setStatus('通信エラー：' + e.message + (data ? '（前回の内容を表示中）' : ''), true);
+    } finally { loading = false; $('refresh').disabled = false; }
+  }
+
+  function useKey(k) { key = k; LS.set(KEY_LS, k); $('login').hidden = true; load(); }
+
+  $('keySave').onclick = () => {
+    const k = $('keyInput').value.trim();
+    if (!KEY_RE.test(k)) { setStatus('合言葉の形が正しくありません', true); return; }
+    $('keyInput').value = ''; useKey(k);
+  };
+  $('logout').onclick = () => {
+    if (!confirm('この端末に保存した合言葉と表示キャッシュを消しますか？')) return;
+    LS.del(KEY_LS); LS.del(CACHE_LS); key = null; data = null; render(); showLogin();
+  };
+  $('refresh').onclick = load;
+  $('addBtn').onclick = async () => {
+    if (!key) { showLogin('先に合言葉を入れてください'); return; }
+    const btn = $('addBtn');
+    const input = { url: $('addUrl').value.trim(), name: $('addName').value.trim(), store: $('addStore').value.trim(), price: $('addPrice').value.trim() };
+    if (!/^https:\/\//.test(input.url)) { setStatus('https:// から始まる商品URLを入れてください', true); return; }
+    input.price = input.price ? Number(input.price) : null;
+    btn.disabled = true;
+    try {
+      const r = await call('apiAdd', key, input);
+      if (!r || !r.ok) throw new Error(r && r.message || '追加できませんでした');
+      for (const id of ['addUrl', 'addName', 'addPrice', 'addStore']) $(id).value = '';
+      setStatus(r.updated ? '同じ商品があったので内容を更新しました' : '追加しました');
+      await load();
+    } catch (e) { setStatus('追加失敗：' + e.message, true); }
+    finally { btn.disabled = false; }
+  };
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }); // iPhoneの「戻る」で古い画面が出るのを防ぐ
+  setInterval(() => { if (!document.hidden) load(); }, 60000);
+
+  // キャッシュを0秒表示
+  try { const c = JSON.parse(LS.get(CACHE_LS) || 'null'); if (c && Array.isArray(c.items)) { data = c; render(); setStatus('前回の内容を表示中…'); } } catch (e) {}
+
+  // 合言葉：URLの #k=… → この端末の保存 → 入力欄 の順
+  const saved = LS.get(KEY_LS);
+  google.script.url.getLocation(loc => {
+    const m = /(?:^|&)k=([^&]+)/.exec(loc.hash || '');
+    let fromHash = null;
+    if (m) { try { fromHash = decodeURIComponent(m[1]); } catch (e) {} }
+    if (fromHash && KEY_RE.test(fromHash)) {
+      try { google.script.history.replace(null, {}, ''); } catch (e) {} // アドレス欄から合言葉を消す
+      useKey(fromHash);
+    } else if (saved && KEY_RE.test(saved)) {
+      useKey(saved);
+    } else {
+      data = null; render(); showLogin();
+    }
+  });
+})();
+</script>
+</body>
+</html>
